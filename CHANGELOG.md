@@ -7,6 +7,21 @@ https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](
 https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-10
+
+### Changed
+- **An accessory is no longer unregistered just because Emporia did not
+  list its device.** Unregistering makes HomeKit forget the accessory's
+  room, scenes and automations, and a device that comes back is a new
+  accessory in the bridge's room. A missing device is now kept, with a
+  warning in the log. It is removed only when the device is hidden with
+  `hide: true` or the new `removeMissingDevices` option is on.
+- A discovery that lists no outlets while outlets are cached is treated
+  as failed and retried, not as every outlet having been removed.
+
+### Added
+- `removeMissingDevices` (default `false`), for the old behaviour.
+
 ## [1.3.0] - 2026-11-25
 
 ### Added

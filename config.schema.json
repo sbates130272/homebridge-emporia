@@ -56,6 +56,12 @@
         "default": false,
         "description": "Enable detailed debug logging"
       },
+      "removeMissingDevices": {
+        "title": "Remove Missing Devices",
+        "type": "boolean",
+        "default": false,
+        "description": "Unregister an accessory when Emporia stops listing its device. Off by default: removing an accessory makes HomeKit forget its room, scenes and automations, and a device that reappears comes back as a new accessory in the bridge's room."
+      },
       "devices": {
         "title": "Device Customization",
         "type": "array",
@@ -128,7 +134,8 @@
       "expanded": false,
       "items": [
         "updateInterval",
-        "debug"
+        "debug",
+        "removeMissingDevices"
       ]
     },
     {

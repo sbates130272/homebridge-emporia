@@ -35,6 +35,8 @@ export interface EmporiaPlatformConfig extends PlatformConfig {
   exposeChargers?: boolean;
   exposeEnergyMonitoring?: boolean;
   debug?: boolean;
+  /** Unregister cached accessories Emporia no longer lists. Off by default. */
+  removeMissingDevices?: boolean;
   devices?: DeviceConfig[];
 }
 
@@ -210,6 +212,18 @@ export class EmporiaEnergyPlatform implements DynamicPlatformPlugin {
         const outlets = await this.api.getOutlets();
         this.log.info(`Discovered ${outlets.length} outlet(s)`);
 
+        // An empty list beside cached outlets is far more likely a bad
+        // answer than every plug being unpaired at once, and acting on it
+        // would unregister them all. Throwing sends this back through the
+        // retry in authenticateAndDiscoverDevices instead.
+        const cached = this.cachedCount('outlet');
+        if (outlets.length === 0 && cached > 0) {
+          throw new Error(
+            `Emporia listed no outlets but ${cached} are cached; ` +
+            'treating it as a failed discovery',
+          );
+        }
+
         for (const outlet of outlets) {
           // Check if device should be hidden
           if (this.isDeviceHidden(outlet.deviceGid)) {
@@ -326,26 +340,90 @@ export class EmporiaEnergyPlatform implements DynamicPlatformPlugin {
         }
       }
 
-      // Remove accessories no longer present
+      // Accessories Emporia did not list this time.
+      //
+      // Unregistering one makes HomeKit forget it: its room, its scenes and
+      // its automations go with it, and if it comes back it is a new
+      // accessory in the bridge's room. HomeKit has no way for an accessory
+      // to say which room it belongs in, so that work is redone by hand.
+      // One short answer from Emporia is not worth that. An accessory is
+      // only removed when the config hides it or asks for removal.
       for (const [uuid, accessory] of this.accessories) {
-        if (!this.discoveredUUIDs.has(uuid)) {
-          this.log.info(
-            'Removing accessory no longer present:',
-            accessory.displayName,
-          );
-          this.homebridgeApi.unregisterPlatformAccessories(
-            PLUGIN_NAME,
-            PLATFORM_NAME,
-            [accessory],
-          );
-          this.accessories.delete(uuid);
+        if (this.discoveredUUIDs.has(uuid)) {
+          continue;
         }
+        const deviceGid = accessory.context.device?.deviceGid as
+          number | undefined;
+        const hidden = deviceGid !== undefined &&
+          this.isDeviceHidden(deviceGid);
+
+        if (!hidden && this.config.removeMissingDevices !== true) {
+          this.log.warn(
+            `Emporia no longer lists "${accessory.displayName}" ` +
+            `(GID ${deviceGid ?? 'unknown'}). Keeping it so HomeKit does ` +
+            'not lose its room and automations. To remove it, set ' +
+            '"hide": true for the device or "removeMissingDevices": true.',
+          );
+          this.restoreMissing(uuid, accessory, deviceGid);
+          continue;
+        }
+
+        this.log.info(
+          hidden
+            ? 'Removing hidden accessory:'
+            : 'Removing accessory no longer present:',
+          accessory.displayName,
+        );
+        this.homebridgeApi.unregisterPlatformAccessories(
+          PLUGIN_NAME,
+          PLATFORM_NAME,
+          [accessory],
+        );
+        this.accessories.delete(uuid);
       }
 
       this.log.info('Device discovery complete');
     } catch (error) {
       this.log.error('Failed to discover devices:', error);
       throw error;
+    }
+  }
+
+  /**
+   * How many cached accessories are of one kind, judged by the UUID the
+   * kind derives from the device GID.
+   */
+  private cachedCount(kind: 'outlet' | 'charger'): number {
+    let count = 0;
+    for (const [uuid, accessory] of this.accessories) {
+      const deviceGid = accessory.context.device?.deviceGid;
+      if (
+        deviceGid !== undefined &&
+        uuid === this.homebridgeApi.hap.uuid.generate(`${kind}-${deviceGid}`)
+      ) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /**
+   * Give a kept accessory its handlers back, from its cached state, so it
+   * answers HomeKit and picks up again if Emporia lists the device later.
+   */
+  private restoreMissing(
+    uuid: string,
+    accessory: PlatformAccessory,
+    deviceGid: number | undefined,
+  ): void {
+    if (deviceGid === undefined) {
+      return;
+    }
+    const generate = this.homebridgeApi.hap.uuid.generate;
+    if (uuid === generate(`outlet-${deviceGid}`)) {
+      new EmporiaOutletAccessory(this, accessory);
+    } else if (uuid === generate(`charger-${deviceGid}`)) {
+      new EmporiaChargerAccessory(this, accessory);
     }
   }
 

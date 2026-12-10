@@ -95,6 +95,7 @@ Add the following to your Homebridge `config.json`:
 | `exposeOutlets` | No | `true` | Expose smart outlets to HomeKit |
 | `exposeChargers` | No | `true` | Expose EV chargers to HomeKit |
 | `exposeEnergyMonitoring` | No | `true` | Add energy consumption data |
+| `removeMissingDevices` | No | `false` | Unregister an accessory when Emporia stops listing its device. Off by default, because HomeKit then forgets its room and automations |
 | `debug` | No | `false` | Enable detailed debug logging |
 
 ### Device Customization
